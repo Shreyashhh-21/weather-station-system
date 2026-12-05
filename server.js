@@ -52,6 +52,82 @@ function weatherCondition(code) {
   return "Unknown condition";
 }
 
+function formatMetSymbol(symbolCode) {
+  if (!symbolCode) return "Clear sky";
+  const text = symbolCode.split("_")[0];
+  if (text === "clearsky") return "Clear sky";
+  if (text === "fair" || text === "partlycloudy") return "Partly cloudy";
+  if (text === "cloudy") return "Cloudy";
+  if (text === "fog") return "Foggy";
+  if (text.includes("thunder")) return "Thunderstorm";
+  if (text.includes("snow") || text.includes("sleet")) return "Snowy";
+  if (text.includes("rain")) return "Rainy";
+  return "Clear sky";
+}
+
+async function fetchWeatherReport(place) {
+  const weatherURL =
+    "https://api.open-meteo.com/v1/forecast?latitude=" +
+    encodeURIComponent(place.latitude) +
+    "&longitude=" +
+    encodeURIComponent(place.longitude) +
+    "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto";
+
+  try {
+    const weatherResponse = await fetch(weatherURL, {
+      headers: { "User-Agent": "WeatherStationSystem/1.0" }
+    });
+
+    if (weatherResponse.ok) {
+      const weatherData = await weatherResponse.json();
+      const current = weatherData.current;
+      return {
+        temperature: current.temperature_2m,
+        humidity: current.relative_humidity_2m,
+        condition: weatherCondition(current.weather_code),
+        windSpeed: current.wind_speed_10m,
+        updatedTime: current.time.replace("T", " ") + " (" + weatherData.timezone + ")",
+        source: "Open-Meteo"
+      };
+    }
+
+    console.error("Open-Meteo Forecast Status:", weatherResponse.status);
+  } catch (err) {
+    console.error("Open-Meteo Forecast Error:", err.message);
+  }
+
+  const metURL =
+    "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=" +
+    encodeURIComponent(Number(place.latitude).toFixed(4)) +
+    "&lon=" +
+    encodeURIComponent(Number(place.longitude).toFixed(4));
+
+  const metResponse = await fetch(metURL, {
+    headers: { "User-Agent": "WeatherStationSystem/1.0 (student-project)" }
+  });
+
+  if (!metResponse.ok) {
+    throw new Error("Weather service unavailable (Status " + metResponse.status + ")");
+  }
+
+  const metData = await metResponse.json();
+  const item = metData.properties.timeseries[0];
+  const details = item.data.instant.details;
+  const symbol =
+    item.data.next_1_hours &&
+    item.data.next_1_hours.summary &&
+    item.data.next_1_hours.summary.symbol_code;
+
+  return {
+    temperature: details.air_temperature,
+    humidity: Math.round(details.relative_humidity),
+    condition: formatMetSymbol(symbol),
+    windSpeed: (details.wind_speed * 3.6).toFixed(1),
+    updatedTime: item.time.replace("T", " ").replace("Z", " UTC"),
+    source: "MET Norway"
+  };
+}
+
 function renderErrorPage(title, heading, message, statusCode, res) {
   const errorPage = buildPage(
     title,
@@ -104,9 +180,11 @@ async function handleWeatherSearch(rawCity, res, next) {
       encodeURIComponent(city) +
       "&count=1&language=en&format=json";
 
-    const geoResponse = await fetch(geoURL);
+    const geoResponse = await fetch(geoURL, {
+      headers: { "User-Agent": "WeatherStationSystem/1.0" }
+    });
     if (!geoResponse.ok) {
-      throw new Error("Location search failed");
+      throw new Error("Location search failed (Status " + geoResponse.status + ")");
     }
 
     const geoData = await geoResponse.json();
@@ -121,24 +199,8 @@ async function handleWeatherSearch(rawCity, res, next) {
     }
 
     const place = geoData.results[0];
-
-    const weatherURL =
-      "https://api.open-meteo.com/v1/forecast?latitude=" +
-      encodeURIComponent(place.latitude) +
-      "&longitude=" +
-      encodeURIComponent(place.longitude) +
-      "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto";
-
-    const weatherResponse = await fetch(weatherURL);
-    if (!weatherResponse.ok) {
-      throw new Error("Weather service unavailable");
-    }
-
-    const weatherData = await weatherResponse.json();
-    const current = weatherData.current;
-
+    const report = await fetchWeatherReport(place);
     const locationName = place.name + (place.country ? ", " + place.country : "");
-    const updatedTime = current.time.replace("T", " ") + " (" + weatherData.timezone + ")";
 
     const weatherPage = buildPage(
       "Weather Report - " + locationName,
@@ -147,13 +209,13 @@ async function handleWeatherSearch(rawCity, res, next) {
         '<div class="alert alert-success">Weather loaded successfully!</div>' +
         '<table class="details-table">' +
         "  <tr><th>Location</th><td>" + escapeHtml(locationName) + "</td></tr>" +
-        "  <tr><th>Temperature</th><td>" + escapeHtml(current.temperature_2m) + " °C</td></tr>" +
-        "  <tr><th>Humidity</th><td>" + escapeHtml(current.relative_humidity_2m) + "%</td></tr>" +
-        "  <tr><th>Condition</th><td>" + escapeHtml(weatherCondition(current.weather_code)) + "</td></tr>" +
-        "  <tr><th>Wind Speed</th><td>" + escapeHtml(current.wind_speed_10m) + " km/h</td></tr>" +
-        "  <tr><th>Weather Time</th><td>" + escapeHtml(updatedTime) + "</td></tr>" +
+        "  <tr><th>Temperature</th><td>" + escapeHtml(report.temperature) + " °C</td></tr>" +
+        "  <tr><th>Humidity</th><td>" + escapeHtml(report.humidity) + "%</td></tr>" +
+        "  <tr><th>Condition</th><td>" + escapeHtml(report.condition) + "</td></tr>" +
+        "  <tr><th>Wind Speed</th><td>" + escapeHtml(report.windSpeed) + " km/h</td></tr>" +
+        "  <tr><th>Weather Time</th><td>" + escapeHtml(report.updatedTime) + "</td></tr>" +
         "</table>" +
-        '<p class="subtitle">Weather data by Open-Meteo</p>' +
+        '<p class="subtitle">Weather data by ' + escapeHtml(report.source) + "</p>" +
         '<a href="/" class="btn-link">Search Another City</a>'
     );
 
