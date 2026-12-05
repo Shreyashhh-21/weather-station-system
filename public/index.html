@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Weather Station System</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>Weather Station System</h1>
+      <p class="subtitle">
+        Welcome! Enter a city name below to check the current weather report.
+      </p>
+    </header>
+
+    <form action="/weather" method="POST" class="weather-form" novalidate>
+      <div class="form-group">
+        <label for="city">City Name</label>
+        <input type="text" id="city" name="city" placeholder="e.g. Pune, Mumbai, Delhi, London">
+      </div>
+
+      <button type="submit" class="btn-submit">Get Weather</button>
+    </form>
+  </div>
+</body>
+</html>
